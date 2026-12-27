@@ -22,3 +22,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     mtk_atci_daemon \
     MtkBandLock
+
+# Compatibility shims (MediaTek audio & Fpsensor fingerprint)
+PRODUCT_PACKAGES += \
+    fingerprint.fpsensor \
+    libfp_log_shim \
+    libtinyalsa_mtk_shim

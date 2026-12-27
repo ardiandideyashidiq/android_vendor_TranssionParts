@@ -19,6 +19,7 @@ vendor/TranssionParts/
 │   ├── helper/                 # mtk_atci_daemon (libc only, allowlisted AT+EPBSE / AT+ESUO)
 │   ├── res/                    # Day/Night flat UI, layout & layout-land, dynamic chips
 │   └── src/com/mtk/bandlock/   # MainActivity, EpbseCodec, AtciClient, SecretCodeReceiver
+├── shims/                      # fingerprint.fpsensor, libfp_log_shim, libtinyalsa_mtk_shim
 └── sepolicy/vendor/            # SELinux minimal untuk semua modul di atas
 ```
 

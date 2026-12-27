@@ -7,6 +7,7 @@ Self-contained, zero-new-lib components for MediaTek / Transsion (Infinix, Tecno
 - **`aidl/usb/`** — Source-built AIDL `IUsb` v3 (`extcon` backend for kernel 4.19).
 - **`dmf_disable/`** — One-shot boot service sending `AT+EDMFAPP=21001,0,0` to `/dev/socket/rild-atci` to stop Transsion DMF LTE RRC URC spam and restore deep sleep.
 - **`MtkBandLock/`** — Rootless FOSS Band Lock app (pure Android SDK, hidden launcher icon, opened via `*#*#3646633#*#*` or `*#*#9646633#*#*`). Talks over `/dev/socket/mtk_bandlock` to the allowlisted `mtk_atci_daemon` (`libc` only).
+- **`shims/`** — `fingerprint.fpsensor`, `libfp_log_shim`, and `libtinyalsa_mtk_shim`.
 - **`sepolicy/vendor/`** — Minimal vendor SELinux rules for the modules above.
 
 ## Integration
