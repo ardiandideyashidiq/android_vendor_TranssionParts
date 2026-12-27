@@ -2,8 +2,11 @@ package com.mtk.bandlock;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.graphics.Insets;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -37,7 +40,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
         setContentView(R.layout.activity_band_lock);
+
+        final View root = findViewById(R.id.root_layout);
+        final int padL = root.getPaddingLeft();
+        final int padT = root.getPaddingTop();
+        final int padR = root.getPaddingRight();
+        final int padB = root.getPaddingBottom();
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets sys = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(padL + sys.left, padT + sys.top, padR + sys.right, padB + sys.bottom);
+            return insets;
+        });
 
         mSimSpinner = findViewById(R.id.sim_spinner);
         mGsmContainer = findViewById(R.id.container_gsm);
