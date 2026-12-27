@@ -3,16 +3,15 @@ package com.mtk.bandlock;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,12 +24,16 @@ public class MainActivity extends Activity {
     private static final String PREF_NAME = "mtk_band_lock";
 
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
-    private final List<BandCheck> mChecks = new ArrayList<>();
+    private final List<BandChip> mChips = new ArrayList<>();
 
-    private Spinner mSimSpinner;
+    private TextView mTabSim1;
+    private TextView mTabSim2;
     private LinearLayout mGsmContainer;
     private LinearLayout mUmtsContainer;
     private LinearLayout mLteContainer;
+    private TextView mCountGsm;
+    private TextView mCountUmts;
+    private TextView mCountLte;
     private TextView mStatusText;
 
     private int mSelectedSim = 0;
@@ -44,39 +47,25 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_band_lock);
 
         final View root = findViewById(R.id.root_layout);
-        final int padL = root.getPaddingLeft();
-        final int padT = root.getPaddingTop();
-        final int padR = root.getPaddingRight();
-        final int padB = root.getPaddingBottom();
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets sys = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(padL + sys.left, padT + sys.top, padR + sys.right, padB + sys.bottom);
+            v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
             return insets;
         });
 
-        mSimSpinner = findViewById(R.id.sim_spinner);
+        mTabSim1 = findViewById(R.id.tab_sim1);
+        mTabSim2 = findViewById(R.id.tab_sim2);
         mGsmContainer = findViewById(R.id.container_gsm);
         mUmtsContainer = findViewById(R.id.container_umts);
         mLteContainer = findViewById(R.id.container_lte);
+        mCountGsm = findViewById(R.id.count_gsm);
+        mCountUmts = findViewById(R.id.count_umts);
+        mCountLte = findViewById(R.id.count_lte);
         mStatusText = findViewById(R.id.status_text);
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this,
-                android.R.layout.simple_spinner_item,
-                new String[]{getString(R.string.sim_slot_1), getString(R.string.sim_slot_2)});
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        mSimSpinner.setAdapter(adapter);
-        mSimSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                mSelectedSim = pos;
-                queryBands();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
-        });
+        mTabSim1.setOnClickListener(v -> selectSim(0));
+        mTabSim2.setOnClickListener(v -> selectSim(1));
 
         Button btnRefresh = findViewById(R.id.btn_refresh);
         Button btnApply = findViewById(R.id.btn_apply);
@@ -85,6 +74,9 @@ public class MainActivity extends Activity {
         btnRefresh.setOnClickListener(v -> queryBands());
         btnApply.setOnClickListener(v -> applySelectedBands());
         btnReset.setOnClickListener(v -> resetBands());
+
+        updateSimTabs();
+        queryBands();
     }
 
     @Override
@@ -93,9 +85,29 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void selectSim(int sim) {
+        if (mSelectedSim == sim) {
+            return;
+        }
+        mSelectedSim = sim;
+        updateSimTabs();
+        queryBands();
+    }
+
+    private void updateSimTabs() {
+        boolean isSim1 = mSelectedSim == 0;
+        mTabSim1.setBackgroundResource(isSim1 ? R.drawable.bg_segment_active : 0);
+        mTabSim1.setTextColor(getColor(isSim1 ? R.color.text_primary : R.color.text_secondary));
+        mTabSim1.setTypeface(null, isSim1 ? Typeface.BOLD : Typeface.NORMAL);
+
+        mTabSim2.setBackgroundResource(!isSim1 ? R.drawable.bg_segment_active : 0);
+        mTabSim2.setTextColor(getColor(!isSim1 ? R.color.text_primary : R.color.text_secondary));
+        mTabSim2.setTypeface(null, !isSim1 ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
     private void queryBands() {
         final int sim = mSelectedSim;
-        setStatus("Querying SIM " + (sim + 1) + "...");
+        setStatus("Loading SIM " + (sim + 1) + "...");
         mExecutor.execute(() -> {
             try {
                 String sel = AtciClient.selectSimCommand(sim);
@@ -110,8 +122,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     mSupported = sup;
                     mCurrent = cur;
-                    renderCheckboxes(sup, cur);
-                    setStatus("SIM " + (sim + 1) + " loaded (" + sup.length + " masks)");
+                    renderAllGroups(sup, cur);
+                    setStatus("SIM " + (sim + 1) + " · " + sup.length + " masks");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> setStatus("Query failed: " + e.getMessage()));
@@ -119,27 +131,107 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void renderCheckboxes(long[] sup, long[] cur) {
+    private void renderAllGroups(long[] sup, long[] cur) {
         mGsmContainer.removeAllViews();
         mUmtsContainer.removeAllViews();
         mLteContainer.removeAllViews();
-        mChecks.clear();
+        mChips.clear();
 
-        addGroup(mGsmContainer, EpbseCodec.listSupportedGsm(sup[EpbseCodec.INDEX_GSM]), cur);
-        addGroup(mUmtsContainer, EpbseCodec.listSupportedUmts(sup[EpbseCodec.INDEX_UMTS]), cur);
-        addGroup(mLteContainer, EpbseCodec.listSupportedLte(sup), cur);
+        addChipGrid(mGsmContainer, EpbseCodec.listSupportedGsm(sup[EpbseCodec.INDEX_GSM]), cur);
+        addChipGrid(mUmtsContainer, EpbseCodec.listSupportedUmts(sup[EpbseCodec.INDEX_UMTS]), cur);
+        addChipGrid(mLteContainer, EpbseCodec.listSupportedLte(sup), cur);
+        updateCounts();
     }
 
-    private void addGroup(LinearLayout parent, List<EpbseCodec.BandEntry> entries, long[] cur) {
-        for (EpbseCodec.BandEntry entry : entries) {
-            CheckBox cb = new CheckBox(this);
-            cb.setText(entry.label);
-            boolean checked = entry.index < cur.length
+    private void addChipGrid(LinearLayout parent, List<EpbseCodec.BandEntry> entries, long[] cur) {
+        int gap = dp(8);
+        int chipH = dp(44);
+        LinearLayout row = null;
+
+        for (int i = 0; i < entries.size(); i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (i > 0) {
+                    rlp.topMargin = gap;
+                }
+                row.setLayoutParams(rlp);
+                parent.addView(row);
+            }
+
+            final EpbseCodec.BandEntry entry = entries.get(i);
+            final boolean initial = entry.index < cur.length
                     && (cur[entry.index] & (1L << entry.bit)) != 0L;
-            cb.setChecked(checked);
-            parent.addView(cb);
-            mChecks.add(new BandCheck(entry, cb));
+
+            TextView chip = new TextView(this);
+            chip.setText(entry.label);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            chip.setGravity(Gravity.CENTER);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setSingleLine(true);
+
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, chipH, 1f);
+            if (i % 2 == 0) {
+                clp.rightMargin = gap / 2;
+            } else {
+                clp.leftMargin = gap / 2;
+            }
+            chip.setLayoutParams(clp);
+
+            final BandChip bc = new BandChip(entry, chip, initial);
+            styleChip(bc);
+            chip.setOnClickListener(v -> {
+                bc.checked = !bc.checked;
+                styleChip(bc);
+                updateCounts();
+            });
+            mChips.add(bc);
+            row.addView(chip);
         }
+
+        // Keep odd trailing item aligned to half width.
+        if (entries.size() % 2 == 1 && row != null) {
+            View spacer = new View(this);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, chipH, 1f);
+            slp.leftMargin = gap / 2;
+            spacer.setLayoutParams(slp);
+            row.addView(spacer);
+        }
+    }
+
+    private void styleChip(BandChip bc) {
+        if (bc.checked) {
+            bc.view.setBackgroundResource(R.drawable.bg_chip_checked);
+            bc.view.setTextColor(getColor(R.color.accent));
+            bc.view.setTypeface(null, Typeface.BOLD);
+        } else {
+            bc.view.setBackgroundResource(R.drawable.bg_chip);
+            bc.view.setTextColor(getColor(R.color.chip_text));
+            bc.view.setTypeface(null, Typeface.NORMAL);
+        }
+    }
+
+    private void updateCounts() {
+        int gSel = 0, gTot = 0, uSel = 0, uTot = 0, lSel = 0, lTot = 0;
+        for (BandChip bc : mChips) {
+            if (bc.entry.index == EpbseCodec.INDEX_GSM) {
+                gTot++;
+                if (bc.checked) gSel++;
+            } else if (bc.entry.index == EpbseCodec.INDEX_UMTS) {
+                uTot++;
+                if (bc.checked) uSel++;
+            } else {
+                lTot++;
+                if (bc.checked) lSel++;
+            }
+        }
+        mCountGsm.setText(gSel + " / " + gTot);
+        mCountUmts.setText(uSel + " / " + uTot);
+        mCountLte.setText(lSel + " / " + lTot);
     }
 
     private void applySelectedBands() {
@@ -148,8 +240,8 @@ public class MainActivity extends Activity {
             return;
         }
         long[] next = new long[mSupported.length];
-        for (BandCheck bc : mChecks) {
-            if (bc.checkBox.isChecked() && bc.entry.index < next.length) {
+        for (BandChip bc : mChips) {
+            if (bc.checked && bc.entry.index < next.length) {
                 next[bc.entry.index] |= (1L << bc.entry.bit);
             }
         }
@@ -180,7 +272,7 @@ public class MainActivity extends Activity {
 
     private void sendSetCommand(int sim, long[] values) {
         final String cmd = EpbseCodec.buildSetCommand(values);
-        setStatus("Applying " + cmd + " ...");
+        setStatus("Applying...");
         mExecutor.execute(() -> {
             try {
                 String out = AtciClient.sendCommands(AtciClient.selectSimCommand(sim), cmd);
@@ -227,6 +319,11 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
+    }
+
     private void setStatus(String text) {
         mStatusText.setText(text);
     }
@@ -235,13 +332,15 @@ public class MainActivity extends Activity {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
-    private static final class BandCheck {
+    private static final class BandChip {
         final EpbseCodec.BandEntry entry;
-        final CheckBox checkBox;
+        final TextView view;
+        boolean checked;
 
-        BandCheck(EpbseCodec.BandEntry entry, CheckBox checkBox) {
+        BandChip(EpbseCodec.BandEntry entry, TextView view, boolean checked) {
             this.entry = entry;
-            this.checkBox = checkBox;
+            this.view = view;
+            this.checked = checked;
         }
     }
 }
