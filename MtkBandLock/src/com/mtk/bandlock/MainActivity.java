@@ -25,7 +25,6 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREF_NAME = "mtk_band_lock";
-    private static final int COLS = 3;
 
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
     private final List<BandChip> mChips = new ArrayList<>();
@@ -136,7 +135,7 @@ public class MainActivity extends Activity {
     }
 
     private void pulseButton(View v) {
-        v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).withEndAction(
+        v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).withEndAction(
                 () -> v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
     }
 
@@ -176,8 +175,10 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     mSupported = sup;
                     mCurrent = cur;
-                    renderAllGroups(sup, cur);
-                    animateCardsIn(animDir);
+                    mGsmContainer.post(() -> {
+                        renderAllGroups(sup, cur);
+                        animateCardsIn(animDir);
+                    });
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -188,30 +189,36 @@ public class MainActivity extends Activity {
         });
     }
 
+    private int computeCols(LinearLayout container, int minChipDp, int maxCols) {
+        int widthPx = container.getWidth();
+        if (widthPx <= 0) {
+            widthPx = getResources().getDisplayMetrics().widthPixels - dp(68);
+        }
+        int cols = widthPx / dp(minChipDp);
+        if (cols < 2) cols = 2;
+        if (cols > maxCols) cols = maxCols;
+        return cols;
+    }
+
     private void renderAllGroups(long[] sup, long[] cur) {
         mGsmContainer.removeAllViews();
         mUmtsContainer.removeAllViews();
         mLteContainer.removeAllViews();
         mChips.clear();
 
-        addChipGrid(mGsmContainer, EpbseCodec.listSupportedGsm(sup[EpbseCodec.INDEX_GSM]), cur, true);
-        addChipGrid(mUmtsContainer, EpbseCodec.listSupportedUmts(sup[EpbseCodec.INDEX_UMTS]), cur, false);
-        addChipGrid(mLteContainer, EpbseCodec.listSupportedLte(sup), cur, false);
+        int gsmCols = computeCols(mGsmContainer, 128, 4);
+        int bandCols = computeCols(mLteContainer, 96, 5);
+
+        addChipGrid(mGsmContainer, EpbseCodec.listSupportedGsm(sup[EpbseCodec.INDEX_GSM]), cur, gsmCols);
+        addChipGrid(mUmtsContainer, EpbseCodec.listSupportedUmts(sup[EpbseCodec.INDEX_UMTS]), cur, bandCols);
+        addChipGrid(mLteContainer, EpbseCodec.listSupportedLte(sup), cur, bandCols);
         updateCounts();
     }
 
-    private String shortLabel(String label, boolean isGsm) {
-        if (isGsm) {
-            return label;
-        }
-        return label.replace("WCDMA Band ", "B").replace("LTE Band ", "B");
-    }
-
     private void addChipGrid(
-            LinearLayout parent, List<EpbseCodec.BandEntry> entries, long[] cur, boolean isGsm) {
-        int cols = isGsm ? 2 : COLS;
+            LinearLayout parent, List<EpbseCodec.BandEntry> entries, long[] cur, int cols) {
         int gap = dp(7);
-        int chipH = dp(40);
+        int chipH = dp(48);
         LinearLayout row = null;
 
         for (int i = 0; i < entries.size(); i++) {
@@ -233,20 +240,35 @@ public class MainActivity extends Activity {
             final boolean initial = entry.index < cur.length
                     && (cur[entry.index] & (1L << entry.bit)) != 0L;
 
-            TextView chip = new TextView(this);
-            chip.setText(shortLabel(entry.label, isGsm));
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.VERTICAL);
             chip.setGravity(Gravity.CENTER);
             chip.setClickable(true);
             chip.setFocusable(true);
-            chip.setSingleLine(true);
+
+            TextView title = new TextView(this);
+            title.setText(entry.label);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            title.setGravity(Gravity.CENTER);
+            title.setSingleLine(true);
+            chip.addView(title);
+
+            TextView sub = null;
+            if (!entry.freq.isEmpty()) {
+                sub = new TextView(this);
+                sub.setText(entry.freq);
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                sub.setGravity(Gravity.CENTER);
+                sub.setSingleLine(true);
+                chip.addView(sub);
+            }
 
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, chipH, 1f);
             if (col > 0) clp.leftMargin = gap / 2;
             if (col < cols - 1) clp.rightMargin = gap / 2;
             chip.setLayoutParams(clp);
 
-            final BandChip bc = new BandChip(entry, chip, initial);
+            final BandChip bc = new BandChip(entry, chip, title, sub, initial);
             styleChip(bc);
             chip.setOnClickListener(v -> {
                 bc.checked = !bc.checked;
@@ -273,13 +295,21 @@ public class MainActivity extends Activity {
 
     private void styleChip(BandChip bc) {
         if (bc.checked) {
-            bc.view.setBackgroundResource(R.drawable.bg_chip_checked);
-            bc.view.setTextColor(getColor(R.color.chip_checked_text));
-            bc.view.setTypeface(null, Typeface.BOLD);
+            bc.container.setBackgroundResource(R.drawable.bg_chip_checked);
+            bc.title.setTextColor(getColor(R.color.chip_checked_text));
+            bc.title.setTypeface(null, Typeface.BOLD);
+            if (bc.sub != null) {
+                bc.sub.setTextColor(getColor(R.color.chip_checked_text));
+                bc.sub.setAlpha(0.75f);
+            }
         } else {
-            bc.view.setBackgroundResource(R.drawable.bg_chip);
-            bc.view.setTextColor(getColor(R.color.chip_text));
-            bc.view.setTypeface(null, Typeface.NORMAL);
+            bc.container.setBackgroundResource(R.drawable.bg_chip);
+            bc.title.setTextColor(getColor(R.color.chip_text));
+            bc.title.setTypeface(null, Typeface.NORMAL);
+            if (bc.sub != null) {
+                bc.sub.setTextColor(getColor(R.color.chip_text));
+                bc.sub.setAlpha(0.7f);
+            }
         }
     }
 
@@ -401,12 +431,17 @@ public class MainActivity extends Activity {
 
     private static final class BandChip {
         final EpbseCodec.BandEntry entry;
-        final TextView view;
+        final LinearLayout container;
+        final TextView title;
+        final TextView sub;
         boolean checked;
 
-        BandChip(EpbseCodec.BandEntry entry, TextView view, boolean checked) {
+        BandChip(EpbseCodec.BandEntry entry, LinearLayout container, TextView title,
+                 TextView sub, boolean checked) {
             this.entry = entry;
-            this.view = view;
+            this.container = container;
+            this.title = title;
+            this.sub = sub;
             this.checked = checked;
         }
     }
