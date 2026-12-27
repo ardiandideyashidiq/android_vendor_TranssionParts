@@ -104,20 +104,27 @@ int power_read_state(struct power_state *st) {
     st->overvoltage = (strcmp(health, "Overvoltage") == 0);
 
     int fast = read_int_file_opt("/sys/class/power_supply/usb/quick_charge_type", 0, 0);
-    if (fast <= 0)
-        fast = read_int_file_opt("/sys/class/power_supply/usb/fast_chg_indicator", 0, 0);
-    if (fast <= 0)
-        fast = read_int_file_opt("/sys/devices/platform/charger/fast_chg_indicator", 0, 0);
-    if (fast <= 0) {
-        char ctype[32] = {0};
-        if (read_str_file_opt("/sys/class/power_supply/battery/charge_type",
-                              ctype, sizeof(ctype), 0) == 0) {
-            if (strcasecmp(ctype, "Fast") == 0 || strcasecmp(ctype, "Super") == 0)
-                fast = 1;
-        }
-    }
-    st->fast_charging = (fast > 0);
+    int is_fast = (fast >= 2) || (fast == 1 && (vbus_mv < 0 || vbus_mv >= 7000)) || (vbus_mv >= 7000);
+    if (!is_fast)
+        is_fast = (read_int_file_opt("/sys/class/power_supply/usb/fast_chg_indicator", 0, 0) > 0);
+    if (!is_fast)
+        is_fast = (read_int_file_opt("/sys/devices/platform/charger/fast_chg_indicator", 0, 0) > 0);
+    st->fast_charging = is_fast;
     st->low_battery = (!st->full && st->capacity <= 5);
+
+    static int last_ac = -99, last_usb = -99, last_chg = -99, last_mtk = -99;
+    static int last_fast = -99, last_cap = -99;
+    if (ac != last_ac || usb != last_usb || chg != last_chg || mtk_chg != last_mtk ||
+        fast != last_fast || st->capacity != last_cap) {
+        last_ac = ac;
+        last_usb = usb;
+        last_chg = chg;
+        last_mtk = mtk_chg;
+        last_fast = fast;
+        last_cap = st->capacity;
+        klog_printf("psy: ac=%d usb=%d chg=%d mtk=%d vbus=%d qc=%d cap=%d st=%s hl=%s",
+                    ac, usb, chg, mtk_chg, vbus_mv, fast, st->capacity, status, health);
+    }
     return 0;
 }
 

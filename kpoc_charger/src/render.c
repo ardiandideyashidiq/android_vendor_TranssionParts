@@ -1,4 +1,5 @@
 #include "render.h"
+#include "klog.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -230,6 +231,16 @@ static void draw_fallback_bar(struct display_ctx *d, int capacity, int low) {
     }
 }
 
+static void log_render_mode(const char *mode, uint32_t slot, int cap) {
+    static const char *last_mode = NULL;
+    static int last_cap = -1;
+    if (last_mode != mode || last_cap != cap) {
+        last_mode = mode;
+        last_cap = cap;
+        klog_printf("render: mode=%s slot=%u cap=%d", mode, slot, cap);
+    }
+}
+
 void render_frame(struct display_ctx *d, struct logo_ctx *l,
                   const struct power_state *st, uint32_t anim_step) {
     uint8_t *dst = display_backbuffer(d);
@@ -238,6 +249,7 @@ void render_frame(struct display_ctx *d, struct logo_ctx *l,
     memset(dst, 0, (size_t)d->stride * (size_t)d->height);
 
     if (!l || l->count < 60) {
+        log_render_mode("fallback_nologo", 0, st->capacity);
         draw_fallback_bar(d, st->capacity, st->low_battery);
         return;
     }
@@ -246,15 +258,23 @@ void render_frame(struct display_ctx *d, struct logo_ctx *l,
     int fh = REF_H;
 
     if (st->overvoltage) {
-        if (!draw_full_frame(d, l, SLOT_OV, &fw, &fh))
+        if (!draw_full_frame(d, l, SLOT_OV, &fw, &fh)) {
+            log_render_mode("fallback_ov", SLOT_OV, st->capacity);
             draw_fallback_bar(d, st->capacity, st->low_battery);
+        } else {
+            log_render_mode("ov", SLOT_OV, st->capacity);
+        }
         return;
     }
 
     if (st->full) {
         uint32_t slot = st->fast_charging ? SLOT_FAST_FULL : SLOT_FULL;
-        if (!draw_full_frame(d, l, slot, &fw, &fh))
+        if (!draw_full_frame(d, l, slot, &fw, &fh)) {
+            log_render_mode("fallback_full", slot, st->capacity);
             draw_fallback_bar(d, st->capacity, st->low_battery);
+        } else {
+            log_render_mode(st->fast_charging ? "fast_full" : "full", slot, st->capacity);
+        }
         return;
     }
 
@@ -262,25 +282,33 @@ void render_frame(struct display_ctx *d, struct logo_ctx *l,
         uint32_t slot = st->online
             ? (uint32_t)(SLOT_LOW_PLUG_BASE + (anim_step % 2u))
             : (uint32_t)(SLOT_LOW_BASE + (anim_step % SLOT_LOW_COUNT));
-        if (!draw_full_frame(d, l, slot, &fw, &fh))
+        if (!draw_full_frame(d, l, slot, &fw, &fh)) {
+            log_render_mode("fallback_low", slot, st->capacity);
             draw_fallback_bar(d, st->capacity, 1);
+        } else {
+            log_render_mode(st->online ? "low_plug" : "low", slot, st->capacity);
+        }
         return;
     }
 
     if (st->fast_charging) {
         uint32_t idx = (uint32_t)(SLOT_FAST_BASE + (anim_step % SLOT_FAST_COUNT));
         if (!draw_full_frame(d, l, idx, &fw, &fh)) {
+            log_render_mode("fallback_fast", idx, st->capacity);
             draw_fallback_bar(d, st->capacity, st->low_battery);
             return;
         }
+        log_render_mode("fast", idx, st->capacity);
         draw_percent_text(d, l, st->capacity, 1, fw, fh);
         return;
     }
 
     if (!draw_full_frame(d, l, SLOT_OUTLINE, &fw, &fh)) {
+        log_render_mode("fallback_normal", SLOT_OUTLINE, st->capacity);
         draw_fallback_bar(d, st->capacity, st->low_battery);
         return;
     }
+    log_render_mode("normal", SLOT_OUTLINE, st->capacity);
 
     int ox = (d->width - fw) / 2;
     int oy = (d->height - fh) / 2;

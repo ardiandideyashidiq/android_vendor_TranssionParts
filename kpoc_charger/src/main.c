@@ -131,6 +131,17 @@ static void show_screen(struct app_ctx *a) {
     arm_timer(a->screen_tfd, SCREEN_TIMEOUT_MS, 0);
 }
 
+static void log_state_change(const char *src, const struct power_state *prev,
+                             const struct power_state *cur) {
+    if (prev->capacity != cur->capacity || prev->online != cur->online ||
+        prev->fast_charging != cur->fast_charging || prev->full != cur->full ||
+        prev->low_battery != cur->low_battery || prev->overvoltage != cur->overvoltage) {
+        klog_printf("power(%s): cap=%d online=%d fast=%d ov=%d full=%d low=%d mv=%d",
+                    src, cur->capacity, cur->online, cur->fast_charging,
+                    cur->overvoltage, cur->full, cur->low_battery, cur->voltage_mv);
+    }
+}
+
 static void hide_screen(struct app_ctx *a) {
     arm_timer(a->anim_tfd, 0, 0);
     arm_timer(a->screen_tfd, 0, 0);
@@ -139,29 +150,7 @@ static void hide_screen(struct app_ctx *a) {
         int blk = display_set_blank(&a->disp, 1);
         a->screen_on = 0;
         (void)power_wakelock_release();
-        klog_printf("hide_screen: blank=%d use_suspend=%d", blk, a->use_suspend);
-    }
-    if (a->use_suspend && !a->power_down) {
-        klog_printf("suspend: enter");
-        int sr = power_enter_suspend();
-        a->wake_ms = monotonic_ms();
-        (void)power_read_state(&a->st);
-        a->last_power_poll_ms = a->wake_ms;
-        klog_printf("suspend: resume rc=%d online=%d cap=%d", sr, a->st.online, a->st.capacity);
-
-        if (sr < 0 && sr != -EBUSY && sr != -EINTR) {
-            klog_printf("suspend: permanent error (%s), disabling suspend", strerror(-sr));
-            a->use_suspend = 0;
-        }
-
-        if (a->st.online) {
-            a->ever_online = 1;
-            set_unplug_timer(a, UNPLUG_TIMER_OFF);
-            if (a->use_suspend)
-                arm_timer(a->screen_tfd, 1500, 0);
-        } else if (a->ever_online) {
-            set_unplug_timer(a, UNPLUG_TIMER_SHUTDOWN);
-        }
+        klog_printf("hide_screen: blank=%d", blk);
     }
 }
 
@@ -226,7 +215,12 @@ int main(void) {
     signal(SIGINT, on_signal);
 
     klog_open();
-    klog_printf("start: pid=%d", (int)getpid());
+    char bootreason[PROP_VALUE_MAX] = {0};
+    char slot[PROP_VALUE_MAX] = {0};
+    __system_property_get("ro.boot.bootreason", bootreason);
+    __system_property_get("ro.boot.slot_suffix", slot);
+    klog_printf("=== start pid=%d bootreason=%s slot=%s ===",
+                (int)getpid(), bootreason, slot);
 
     struct app_ctx app;
     memset(&app, 0, sizeof(app));
@@ -311,8 +305,10 @@ int main(void) {
                 if (!power_drain_uevent(app.uevent_fd))
                     continue;
                 int prev_online = app.st.online;
+                struct power_state prev = app.st;
                 (void)power_read_state(&app.st);
                 app.last_power_poll_ms = monotonic_ms();
+                log_state_change("uevent", &prev, &app.st);
                 if (!app.st.online) {
                     set_unplug_timer(&app, app.ever_online ? UNPLUG_TIMER_SHUTDOWN : UNPLUG_TIMER_GRACE);
                 } else {
@@ -327,8 +323,10 @@ int main(void) {
                     int64_t now = monotonic_ms();
                     if (now - app.last_power_poll_ms >= POWER_POLL_INTERVAL_MS) {
                         int prev_online = app.st.online;
+                        struct power_state prev = app.st;
                         (void)power_read_state(&app.st);
                         app.last_power_poll_ms = now;
+                        log_state_change("poll", &prev, &app.st);
                         if (app.st.online) {
                             if (!app.ever_online)
                                 app.ever_online = 1;
@@ -343,9 +341,12 @@ int main(void) {
                 }
             } else if (tag == TAG_SCREEN_TIMER) {
                 drain_timer(app.screen_tfd);
+                klog_printf("timer: screen_timeout screen_on=%d power_down=%d",
+                            app.screen_on, app.power_down);
                 hide_screen(&app);
             } else if (tag == TAG_POWERKEY_TIMER) {
                 drain_timer(app.pwrkey_tfd);
+                klog_printf("timer: pwrkey_long power_down=%d", app.power_down);
                 if (app.power_down)
                     do_reboot(&app, RB_AUTOBOOT, "power key long press -> reboot");
             } else if (tag == TAG_UNPLUG_TIMER) {
