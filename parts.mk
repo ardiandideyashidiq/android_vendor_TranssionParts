@@ -18,7 +18,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     x670_dmf_disable
 
-# FOSS MediaTek Band Lock (zero external libs)
+# FOSS MediaTek Band Lock (rootless, zero external libs)
 PRODUCT_PACKAGES += \
-    mtk_atci_cli \
+    mtk_atci_daemon \
     MtkBandLock

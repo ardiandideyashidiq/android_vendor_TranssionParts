@@ -5,9 +5,10 @@
 //
 
 cc_binary {
-    name: "mtk_atci_cli",
+    name: "mtk_atci_daemon",
     vendor: true,
-    srcs: ["mtk_atci_cli.c"],
+    srcs: ["mtk_atci_daemon.c"],
+    init_rc: ["mtk_atci_daemon.rc"],
     cflags: [
         "-Wall",
         "-Werror",

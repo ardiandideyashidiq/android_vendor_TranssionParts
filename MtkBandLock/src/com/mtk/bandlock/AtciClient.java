@@ -1,43 +1,52 @@
 package com.mtk.bandlock;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 
 /**
- * Invokes /vendor/bin/mtk_atci_cli (via su when running as an unprivileged app)
- * to send AT commands to /dev/socket/rild-atci.
+ * Rootless client talking over /dev/socket/mtk_bandlock to vendor mtk_atci_daemon.
+ * No exec, no root, zero external dependencies.
  */
 public final class AtciClient {
-    private static final String HELPER_BIN = "/vendor/bin/mtk_atci_cli";
+    private static final String SOCKET_NAME = "mtk_bandlock";
 
     private AtciClient() {}
 
     public static String sendCommands(String... commands) throws Exception {
-        List<String> args = new ArrayList<>();
-        args.add(HELPER_BIN);
-        args.addAll(Arrays.asList(commands));
+        StringBuilder req = new StringBuilder();
+        for (String cmd : commands) {
+            req.append(cmd).append('\n');
+        }
 
-        Process process = new ProcessBuilder(args)
-                .redirectErrorStream(true)
-                .start();
+        try (LocalSocket socket = new LocalSocket()) {
+            socket.connect(new LocalSocketAddress(
+                    SOCKET_NAME, LocalSocketAddress.Namespace.RESERVED));
+            socket.setSoTimeout(5000);
 
-        StringBuilder out = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                out.append(line).append('\n');
+            OutputStream out = socket.getOutputStream();
+            out.write(req.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            socket.shutdownOutput();
+
+            InputStream in = socket.getInputStream();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            byte[] buf = new byte[512];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                baos.write(buf, 0, n);
             }
+
+            String resp = baos.toString(StandardCharsets.UTF_8.name());
+            if (resp.startsWith("ERROR:")) {
+                throw new IllegalStateException(resp.trim());
+            }
+            return resp;
         }
-        int exit = process.waitFor();
-        if (exit != 0) {
-            throw new IllegalStateException("mtk_atci_cli exit=" + exit + ": " + out);
-        }
-        return out.toString();
     }
 
     /** Switches active SIM channel on MediaTek ATCI (4 = SIM1, 5 = SIM2). */

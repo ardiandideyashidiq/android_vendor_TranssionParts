@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.mtk.bandlock">
+    package="com.mtk.bandlock"
+    android:sharedUserId="android.uid.system">
 
     <application
         android:label="@string/app_name"

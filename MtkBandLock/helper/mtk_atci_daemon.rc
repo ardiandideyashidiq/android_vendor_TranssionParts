@@ -1,0 +1,5 @@
+service vendor.mtk_atci_daemon /vendor/bin/mtk_atci_daemon
+    class late_start
+    user radio
+    group radio
+    socket mtk_bandlock stream 0660 system radio

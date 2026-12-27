@@ -1,5 +1,6 @@
 # Disable Transsion DMF 21001 LTE RRC URC telemetry at boot
 /vendor/bin/x670_dmf_disable        u:object_r:x670_dmf_disable_exec:s0
 
-# Minimal ATCI CLI helper for MtkBandLock
-/vendor/bin/mtk_atci_cli            u:object_r:mtk_atci_cli_exec:s0
+# Rootless ATCI proxy daemon & socket for MtkBandLock
+/vendor/bin/mtk_atci_daemon         u:object_r:mtk_atci_daemon_exec:s0
+/dev/socket/mtk_bandlock            u:object_r:mtk_bandlock_socket:s0
