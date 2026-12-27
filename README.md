@@ -17,12 +17,18 @@ In `BoardConfig.mk`:
 -include vendor/TranssionParts/BoardConfigParts.mk
 ```
 
-In `device.mk`:
+In `device.mk` (only list the modules your device needs):
 ```makefile
+PRODUCT_PACKAGES += \
+    mtk_atci_daemon \
+    MtkBandLock
+
 $(call inherit-product-if-exists, vendor/TranssionParts/parts.mk)
 ```
+
+Available modules: `android.hardware.usb-service.mediatek-legacy`, `x670_dmf_disable`, `mtk_atci_daemon`, `MtkBandLock`, `fingerprint.fpsensor`, `libfp_log_shim`, `libtinyalsa_mtk_shim`.
 
 ## Notes
 
 - All modules use pure `Android.bp` inside a `soong_namespace`.
-- `MtkBandLock` uses 3GPP TS 25.101 / TS 36.101 nominal frequencies alongside `AT+EPBSE=?` bitmasks, supports Day/Night themes, accordion cards, and responsive portrait/landscape layouts.
+- `parts.mk` only registers `PRODUCT_SOONG_NAMESPACES`; devices opt in explicitly via `PRODUCT_PACKAGES`.

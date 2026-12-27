@@ -29,8 +29,12 @@ vendor/TranssionParts/
   ```makefile
   -include vendor/TranssionParts/BoardConfigParts.mk
   ```
-- Di `device.mk` (di blok `inherit-product` paling bawah):
+- Di `device.mk` (pilih modul yang dibutuhkan via `PRODUCT_PACKAGES`, `parts.mk` hanya mendaftarkan namespace):
   ```makefile
+  PRODUCT_PACKAGES += \
+      mtk_atci_daemon \
+      MtkBandLock
+
   $(call inherit-product-if-exists, vendor/TranssionParts/parts.mk)
   ```
 
