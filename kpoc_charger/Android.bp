@@ -1,0 +1,30 @@
+cc_binary {
+    name: "kpoc_charger",
+    vendor: true,
+    init_rc: ["kpoc_charger.rc"],
+
+    srcs: [
+        "src/display.c",
+        "src/input.c",
+        "src/logo.c",
+        "src/main.c",
+        "src/power.c",
+        "src/render.c",
+    ],
+
+    local_include_dirs: ["include"],
+
+    cflags: [
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-D_GNU_SOURCE",
+    ],
+
+    shared_libs: [
+        "libc",
+        "liblog",
+        "libz",
+    ],
+}

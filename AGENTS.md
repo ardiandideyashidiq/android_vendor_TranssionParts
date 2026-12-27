@@ -12,6 +12,7 @@ vendor/TranssionParts/
 ├── BoardConfigParts.mk         # BOARD_VENDOR_SEPOLICY_DIRS
 ├── aidl/usb/                   # Source-built AIDL IUsb v3 (extcon backend, kernel 4.19)
 ├── dmf_disable/                # Service oneshot AT+EDMFAPP=21001,0,0 (fix deep sleep)
+├── kpoc_charger/               # Offline charger C11 murni (DRM/fb0, logo.bin 61-slot, epoll)
 ├── MtkBandLock/                # App FOSS Band Lock (zero new lib, rootless via LocalSocket)
 │   ├── Android.bp
 │   ├── AndroidManifest.xml     # hidden launcher, secret codes 3646633 / 9646633

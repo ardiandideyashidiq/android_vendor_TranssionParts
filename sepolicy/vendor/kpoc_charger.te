@@ -1,0 +1,14 @@
+# Offline charger (kpoc_charger) running in charger_vendor domain
+allow charger_vendor block_device:dir search;
+allow charger_vendor logo_block_device:blk_file r_file_perms;
+
+allow charger_vendor input_device:dir r_dir_perms;
+allow charger_vendor input_device:chr_file r_file_perms;
+
+allow charger_vendor self:netlink_kobject_uevent_socket create_socket_perms_no_ioctl;
+allow charger_vendor self:capability { sys_admin sys_boot };
+allow charger_vendor self:capability2 block_suspend;
+
+allow charger_vendor sysfs_wake_lock:file rw_file_perms;
+allow charger_vendor sysfs_power:file rw_file_perms;
+allow charger_vendor kmsg_device:chr_file w_file_perms;
