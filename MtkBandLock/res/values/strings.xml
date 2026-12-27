@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MTK Band Lock</string>
+    <string name="sim_slot_1">SIM 1</string>
+    <string name="sim_slot_2">SIM 2</string>
+    <string name="section_gsm">GSM</string>
+    <string name="section_umts">UMTS / WCDMA</string>
+    <string name="section_lte">LTE</string>
+    <string name="btn_refresh">Refresh</string>
+    <string name="btn_apply">Apply</string>
+    <string name="btn_reset">Reset</string>
+    <string name="warning_text">Locking to unsupported bands can cause No Service until Reset.</string>
+</resources>
