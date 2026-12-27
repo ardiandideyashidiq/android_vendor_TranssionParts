@@ -10,13 +10,21 @@
     <application
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+        <!-- Hidden from launcher; opened via dialer secret codes -->
         <activity
             android:name=".MainActivity"
+            android:exported="true" />
+
+        <receiver
+            android:name=".SecretCodeReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.provider.Telephony.SECRET_CODE" />
+                <action android:name="android.telephony.action.SECRET_CODE" />
+                <data android:scheme="android_secret_code" android:host="3646633" />
+                <data android:scheme="android_secret_code" android:host="9646633" />
             </intent-filter>
-        </activity>
+        </receiver>
     </application>
 </manifest>
