@@ -19,6 +19,10 @@ vendor/TranssionParts/
 │   ├── helper/                 # mtk_atci_daemon (libc only, allowlisted AT+EPBSE / AT+ESUO)
 │   ├── res/                    # Day/Night flat UI, layout & layout-land, dynamic chips
 │   └── src/com/mtk/bandlock/   # MainActivity, EpbseCodec, AtciClient, SecretCodeReceiver
+├── PowerOffAlarmBridge/        # Bridge ACTION_NEXT_ALARM_CLOCK_CHANGED -> PowerOffAlarm
+│   ├── Android.bp              # system_ext_specific, privileged, platform cert
+│   ├── AndroidManifest.xml     # android.uid.system, directBootAware, exported=false
+│   └── src/org/lineageos/poweroffalarm/bridge/NextAlarmReceiver.java
 ├── shims/                      # fingerprint.fpsensor, libfp_log_shim, libtinyalsa_mtk_shim
 └── sepolicy/vendor/            # SELinux minimal untuk semua modul di atas
 ```
@@ -41,7 +45,7 @@ vendor/TranssionParts/
 
 ## 3. Aturan Keras
 
-- **Zero new libs.** `MtkBandLock` hanya memakai Android SDK standar (tanpa AndroidX, Kotlin stdlib, atau Jetpack Compose). Helper native (`mtk_atci_daemon`, `x670_dmf_disable`) hanya link `libc` / `liblog`.
+- **Zero new libs.** `MtkBandLock` dan `PowerOffAlarmBridge` hanya memakai Android SDK standar (tanpa AndroidX, Kotlin stdlib, atau Jetpack Compose). Helper native (`mtk_atci_daemon`, `x670_dmf_disable`, `kpoc_charger`) hanya link `libc` / `liblog` (dan `libz` untuk `kpoc_charger`).
 - **Rootless & allowlist ketat.** `MtkBandLock` berbicara lewat `android.net.LocalSocket` ke `/dev/socket/mtk_bandlock` (bukan `exec` binary `/vendor/bin/` dari app `system_ext`). `mtk_atci_daemon` wajib mempertahankan allowlist hanya untuk `AT+EPBSE=?`, `AT+EPBSE?`, `AT+EPBSE=<angka,koma>`, `AT+ESUO=4`, dan `AT+ESUO=5`.
 - **Frekuensi standar 3GPP.** `AT+EPBSE=?` hanya mengembalikan bitmask nomor band; label MHz di `EpbseCodec.java` mengikuti standar 3GPP TS 25.101 (UMTS) & TS 36.101 (LTE) dengan fallback ke `B<nomor>`.
 - **Jangan simpan data sensitif.** Hindari hardcoded path PC lokal, username, serial perangkat, atau key di repo.
@@ -53,7 +57,7 @@ vendor/TranssionParts/
 - Pada instalasi standalone (`/data/app/`), Android memblokir `android:sharedUserId="android.uid.system"` (hapus hanya di salinan sementara `/tmp/` saat uji ADB) dan memblokir `startActivity` dari background receiver (`BAL_BLOCK`). Saat di-preload di `/system_ext/priv-app/` melalui build ROM penuh, `SecretCodeReceiver` (`*#*#3646633#*#*` / `*#*#9646633#*#*`) otomatis mendapat pengecualian BAL.
 - Validasi pra-build:
   - `xmllint --noout` untuk semua XML manifest/layout/values/drawable.
-  - `host_init_verifier` untuk semua file `.rc` (`aidl/usb/`, `dmf_disable/`, `MtkBandLock/helper/`).
+  - `host_init_verifier` untuk semua file `.rc` (`aidl/usb/`, `dmf_disable/`, `kpoc_charger/`, `MtkBandLock/helper/`).
   - Cek UI & rotasi portrait/landscape dengan `android layout` dan `android screen capture`.
 
 ## 5. Konvensi Commit
