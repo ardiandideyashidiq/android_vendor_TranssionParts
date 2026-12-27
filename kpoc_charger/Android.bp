@@ -6,6 +6,7 @@ cc_binary {
     srcs: [
         "src/display.c",
         "src/input.c",
+        "src/klog.c",
         "src/logo.c",
         "src/main.c",
         "src/power.c",
@@ -20,6 +21,7 @@ cc_binary {
         "-Wextra",
         "-Werror",
         "-D_GNU_SOURCE",
+        "-D_FILE_OFFSET_BITS=64",
     ],
 
     shared_libs: [

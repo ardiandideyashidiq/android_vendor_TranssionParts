@@ -10,7 +10,7 @@
 #define LOGO_LOG_TAG "kpoc_logo"
 #include <log/log.h>
 
-#define MAX_INFLATE_SIZE (16u * 1024u * 1024u)
+#define MAX_INFLATE_SIZE (32u * 1024u * 1024u)
 
 static ssize_t pread_full(int fd, void *buf, size_t len, off_t off) {
     uint8_t *p = (uint8_t *)buf;
@@ -60,7 +60,8 @@ int logo_open(struct logo_ctx *l, const char *path) {
 
     uint32_t count = meta[0];
     uint32_t total_len = meta[1];
-    if (count == 0 || count > MTK_LOGO_MAX_SLOTS || total_len <= 8 + count * 4) {
+    uint64_t table_end = 8u + (uint64_t)count * 4u;
+    if (count == 0 || count > MTK_LOGO_MAX_SLOTS || (uint64_t)total_len <= table_end) {
         ALOGE("invalid logo table: count=%u total_len=%u", count, total_len);
         close(fd);
         return -1;
@@ -78,15 +79,16 @@ int logo_open(struct logo_ctx *l, const char *path) {
     l->count = count;
     l->total_len = total_len;
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t start = offsets[i];
-        uint32_t end = (i + 1 < count) ? offsets[i + 1] : total_len;
-        if (end < start || end > total_len) {
-            ALOGE("corrupt slot %u: start=%u end=%u total=%u", i, start, end, total_len);
+        uint64_t start = offsets[i];
+        uint64_t end = (i + 1 < count) ? (uint64_t)offsets[i + 1] : (uint64_t)total_len;
+        if (start < table_end || end < start || end > (uint64_t)total_len) {
+            ALOGE("corrupt slot %u: start=%llu end=%llu total=%u",
+                  i, (unsigned long long)start, (unsigned long long)end, total_len);
             logo_close(l);
             return -1;
         }
-        l->slots[i].offset = MTK_LOGO_HEADER_SIZE + start;
-        l->slots[i].zsize = end - start;
+        l->slots[i].offset = (uint64_t)MTK_LOGO_HEADER_SIZE + start;
+        l->slots[i].zsize = (uint32_t)(end - start);
     }
 
     ALOGI("opened %s: %u slots, total_len=%u", path, count, total_len);
@@ -132,7 +134,7 @@ const uint8_t *logo_get(struct logo_ctx *l, uint32_t index, size_t *out_size) {
         return NULL;
     }
 
-    size_t cap = (s->zsize > 4096) ? (1080u * 2400u * 4u) : 16384u;
+    size_t cap = (s->zsize > 4096u) ? (1080u * 2400u * 4u) : 16384u;
     if (cap > MAX_INFLATE_SIZE)
         cap = MAX_INFLATE_SIZE;
 
@@ -156,19 +158,20 @@ const uint8_t *logo_get(struct logo_ctx *l, uint32_t index, size_t *out_size) {
             break;
         if (cap == MAX_INFLATE_SIZE)
             break;
-        cap *= 2;
-        if (cap > MAX_INFLATE_SIZE)
+        if (cap > MAX_INFLATE_SIZE / 2u)
             cap = MAX_INFLATE_SIZE;
+        else
+            cap *= 2u;
     }
 
     free(zbuf);
-    if (zret != Z_OK) {
-        ALOGE("inflate slot %u failed: %d", index, zret);
+    if (zret != Z_OK || dest_len == 0) {
+        ALOGE("inflate slot %u failed: %d (dest_len=%lu)", index, zret, (unsigned long)dest_len);
         free(out);
         return NULL;
     }
 
-    uint8_t *shrink = realloc(out, dest_len);
+    uint8_t *shrink = realloc(out, (size_t)dest_len);
     s->raw = shrink ? shrink : out;
     s->raw_size = (size_t)dest_len;
     if (out_size)

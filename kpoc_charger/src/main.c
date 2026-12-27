@@ -1,5 +1,6 @@
 #include "display.h"
 #include "input.h"
+#include "klog.h"
 #include "logo.h"
 #include "power.h"
 #include "render.h"
@@ -8,19 +9,27 @@
 #include <log/log.h>
 #include <signal.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/reboot.h>
+#include <sys/system_properties.h>
 #include <sys/timerfd.h>
 #include <time.h>
 #include <unistd.h>
 
 #define LOGO_PARTITION_PATH "/dev/block/by-name/logo"
 #define ANIM_INTERVAL_MS 150
+#define POWER_POLL_INTERVAL_MS 1000
 #define SCREEN_TIMEOUT_MS 10000
 #define POWERKEY_LONG_MS 1500
 #define UNPLUG_SHUTDOWN_MS 1500
+#define BOOT_GRACE_MS 15000
 #define BACKLIGHT_PERCENT 45
+
+#define UNPLUG_TIMER_OFF 0
+#define UNPLUG_TIMER_GRACE 1
+#define UNPLUG_TIMER_SHUTDOWN 2
 
 #define TAG_UEVENT 1
 #define TAG_ANIM_TIMER 2
@@ -84,19 +93,39 @@ struct app_ctx {
 
     int screen_on;
     int power_down;
-    int anim_step;
+    int ever_online;
+    int unplug_timer_mode;
+    uint32_t anim_step;
     int use_suspend;
     int64_t wake_ms;
+    int64_t last_power_poll_ms;
 };
+
+static void set_unplug_timer(struct app_ctx *a, int mode) {
+    if (a->unplug_timer_mode == mode)
+        return;
+    a->unplug_timer_mode = mode;
+    if (mode == UNPLUG_TIMER_OFF)
+        arm_timer(a->unplug_tfd, 0, 0);
+    else if (mode == UNPLUG_TIMER_GRACE)
+        arm_timer(a->unplug_tfd, BOOT_GRACE_MS, 0);
+    else if (mode == UNPLUG_TIMER_SHUTDOWN)
+        arm_timer(a->unplug_tfd, UNPLUG_SHUTDOWN_MS, 0);
+}
 
 static void show_screen(struct app_ctx *a) {
     if (!a->screen_on) {
-        (void)power_wakelock_acquire();
-        (void)display_set_blank(&a->disp, 0);
+        (void)power_read_state(&a->st);
+        a->last_power_poll_ms = monotonic_ms();
+        int wl = power_wakelock_acquire();
+        int bl_unblank = display_set_blank(&a->disp, 0);
         render_frame(&a->disp, &a->logo, &a->st, a->anim_step);
-        (void)display_present(&a->disp);
-        (void)display_set_backlight(&a->disp, BACKLIGHT_PERCENT);
+        int pr = display_present(&a->disp);
+        int bl = display_set_backlight(&a->disp, BACKLIGHT_PERCENT);
         a->screen_on = 1;
+        klog_printf("show_screen: cap=%d online=%d fast=%d ov=%d wl=%d unblank=%d present=%d bl=%d",
+                    a->st.capacity, a->st.online, a->st.fast_charging, a->st.overvoltage,
+                    wl, bl_unblank, pr, bl);
     }
     arm_timer(a->anim_tfd, ANIM_INTERVAL_MS, ANIM_INTERVAL_MS);
     arm_timer(a->screen_tfd, SCREEN_TIMEOUT_MS, 0);
@@ -107,31 +136,97 @@ static void hide_screen(struct app_ctx *a) {
     arm_timer(a->screen_tfd, 0, 0);
     if (a->screen_on) {
         (void)display_set_backlight(&a->disp, 0);
-        (void)display_set_blank(&a->disp, 1);
+        int blk = display_set_blank(&a->disp, 1);
         a->screen_on = 0;
         (void)power_wakelock_release();
+        klog_printf("hide_screen: blank=%d use_suspend=%d", blk, a->use_suspend);
     }
     if (a->use_suspend && !a->power_down) {
-        (void)power_enter_suspend();
+        klog_printf("suspend: enter");
+        int sr = power_enter_suspend();
         a->wake_ms = monotonic_ms();
         (void)power_read_state(&a->st);
-        if (!a->st.online)
-            arm_timer(a->unplug_tfd, UNPLUG_SHUTDOWN_MS, 0);
-        else
-            show_screen(a);
+        a->last_power_poll_ms = a->wake_ms;
+        klog_printf("suspend: resume rc=%d online=%d cap=%d", sr, a->st.online, a->st.capacity);
+
+        if (sr < 0 && sr != -EBUSY && sr != -EINTR) {
+            klog_printf("suspend: permanent error (%s), disabling suspend", strerror(-sr));
+            a->use_suspend = 0;
+        }
+
+        if (a->st.online) {
+            a->ever_online = 1;
+            set_unplug_timer(a, UNPLUG_TIMER_OFF);
+            if (a->use_suspend)
+                arm_timer(a->screen_tfd, 1500, 0);
+        } else if (a->ever_online) {
+            set_unplug_timer(a, UNPLUG_TIMER_SHUTDOWN);
+        }
     }
 }
 
-static void do_reboot(int cmd, const char *reason) {
+static void do_reboot(struct app_ctx *a, int cmd, const char *reason) {
+    klog_printf("reboot: %s (cmd=0x%x)", reason, cmd);
     ALOGI("kpoc_charger: %s", reason);
+    (void)display_set_backlight(&a->disp, 0);
+    (void)power_wakelock_release();
     sync();
-    reboot(cmd);
+    if (reboot(cmd) < 0)
+        klog_printf("reboot failed: %s", strerror(errno));
     g_running = 0;
 }
 
+static void on_input_event(enum input_event_kind ev, void *ctx) {
+    struct app_ctx *a = (struct app_ctx *)ctx;
+    if (ev == INPUT_POWER_DOWN) {
+        a->power_down = 1;
+        (void)power_wakelock_acquire();
+        arm_timer(a->screen_tfd, 0, 0);
+        arm_timer(a->pwrkey_tfd, POWERKEY_LONG_MS, 0);
+        klog_printf("key: POWER_DOWN screen_on=%d", a->screen_on);
+    } else if (ev == INPUT_POWER_UP) {
+        int was_down = a->power_down;
+        a->power_down = 0;
+        arm_timer(a->pwrkey_tfd, 0, 0);
+        klog_printf("key: POWER_UP was_down=%d screen_on=%d", was_down, a->screen_on);
+        if (!a->screen_on) {
+            show_screen(a);
+        } else if (was_down) {
+            if (monotonic_ms() - a->wake_ms < 600)
+                show_screen(a);
+            else
+                hide_screen(a);
+        }
+    }
+}
+
+static int open_logo_auto(struct logo_ctx *l) {
+    char slot[PROP_VALUE_MAX] = {0};
+    char path[128];
+
+    if (__system_property_get("ro.boot.slot_suffix", slot) > 0) {
+        snprintf(path, sizeof(path), "/dev/block/by-name/logo%s", slot);
+        if (logo_open(l, path) == 0) {
+            klog_printf("logo_open: ok path=%s count=%u", path, l->count);
+            return 0;
+        }
+        klog_printf("logo_open: miss path=%s (%s)", path, strerror(errno));
+    }
+
+    if (logo_open(l, LOGO_PARTITION_PATH) == 0) {
+        klog_printf("logo_open: ok path=%s count=%u", LOGO_PARTITION_PATH, l->count);
+        return 0;
+    }
+    return -1;
+}
+
 int main(void) {
+    int ret = 1;
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
+
+    klog_open();
+    klog_printf("start: pid=%d", (int)getpid());
 
     struct app_ctx app;
     memset(&app, 0, sizeof(app));
@@ -141,18 +236,30 @@ int main(void) {
     app.screen_tfd = -1;
     app.pwrkey_tfd = -1;
     app.unplug_tfd = -1;
+    app.disp.fd = -1;
+    app.disp.vt_fd = -1;
+    app.logo.fd = -1;
     app.use_suspend = power_suspend_enabled();
+    klog_printf("config: use_suspend=%d", app.use_suspend);
 
     if (display_open(&app.disp) < 0) {
+        klog_printf("fatal: display_open failed");
         ALOGE("display_open failed, exiting");
-        return 1;
+        goto cleanup;
+    }
+    klog_printf("display_open: ok is_drm=%d %dx%d stride=%d bpp=%d max_bl=%d",
+                app.disp.is_drm, app.disp.width, app.disp.height,
+                app.disp.stride, app.disp.bpp, app.disp.max_brightness);
+
+    if (open_logo_auto(&app.logo) < 0) {
+        klog_printf("logo_open: failed, using fallback");
+        ALOGW("logo partition unavailable, using fallback bar");
     }
 
-    if (logo_open(&app.logo, LOGO_PARTITION_PATH) < 0)
-        ALOGW("logo partition unavailable, using fallback bar");
-
     (void)input_open(&app.input);
+    klog_printf("input_open: count=%d", app.input.count);
     app.uevent_fd = power_open_uevent();
+    klog_printf("uevent_open: fd=%d", app.uevent_fd);
     app.anim_tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     app.screen_tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     app.pwrkey_tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
@@ -162,7 +269,7 @@ int main(void) {
     if (app.epfd < 0 || app.anim_tfd < 0 || app.screen_tfd < 0 ||
         app.pwrkey_tfd < 0 || app.unplug_tfd < 0) {
         ALOGE("epoll/timerfd init failed: %s", strerror(errno));
-        return 1;
+        goto cleanup;
     }
 
     if (app.uevent_fd >= 0)
@@ -175,10 +282,18 @@ int main(void) {
         epoll_add_fd(app.epfd, app.input.fds[i], TAG_INPUT_BASE + i);
 
     (void)power_read_state(&app.st);
+    app.last_power_poll_ms = monotonic_ms();
+    klog_printf("init_power: cap=%d online=%d fast=%d ov=%d full=%d low=%d mv=%d",
+                app.st.capacity, app.st.online, app.st.fast_charging,
+                app.st.overvoltage, app.st.full, app.st.low_battery, app.st.voltage_mv);
     show_screen(&app);
 
-    if (!app.st.online)
-        arm_timer(app.unplug_tfd, UNPLUG_SHUTDOWN_MS, 0);
+    if (app.st.online) {
+        app.ever_online = 1;
+    } else {
+        klog_printf("init_power: offline, arming boot grace %dms", BOOT_GRACE_MS);
+        set_unplug_timer(&app, UNPLUG_TIMER_GRACE);
+    }
 
     struct epoll_event events[8];
     while (g_running) {
@@ -193,20 +308,35 @@ int main(void) {
             uint32_t tag = events[i].data.u32;
 
             if (tag == TAG_UEVENT) {
-                power_drain_uevent(app.uevent_fd);
+                if (!power_drain_uevent(app.uevent_fd))
+                    continue;
                 int prev_online = app.st.online;
                 (void)power_read_state(&app.st);
+                app.last_power_poll_ms = monotonic_ms();
                 if (!app.st.online) {
-                    arm_timer(app.unplug_tfd, UNPLUG_SHUTDOWN_MS, 0);
+                    set_unplug_timer(&app, app.ever_online ? UNPLUG_TIMER_SHUTDOWN : UNPLUG_TIMER_GRACE);
                 } else {
-                    arm_timer(app.unplug_tfd, 0, 0);
+                    app.ever_online = 1;
+                    set_unplug_timer(&app, UNPLUG_TIMER_OFF);
                     if (!prev_online)
                         show_screen(&app);
                 }
             } else if (tag == TAG_ANIM_TIMER) {
                 drain_timer(app.anim_tfd);
                 if (app.screen_on) {
-                    (void)power_read_state(&app.st);
+                    int64_t now = monotonic_ms();
+                    if (now - app.last_power_poll_ms >= POWER_POLL_INTERVAL_MS) {
+                        int prev_online = app.st.online;
+                        (void)power_read_state(&app.st);
+                        app.last_power_poll_ms = now;
+                        if (app.st.online) {
+                            if (!app.ever_online)
+                                app.ever_online = 1;
+                            set_unplug_timer(&app, UNPLUG_TIMER_OFF);
+                        } else if (prev_online || app.unplug_timer_mode == UNPLUG_TIMER_OFF) {
+                            set_unplug_timer(&app, app.ever_online ? UNPLUG_TIMER_SHUTDOWN : UNPLUG_TIMER_GRACE);
+                        }
+                    }
                     app.anim_step++;
                     render_frame(&app.disp, &app.logo, &app.st, app.anim_step);
                     (void)display_present(&app.disp);
@@ -217,38 +347,26 @@ int main(void) {
             } else if (tag == TAG_POWERKEY_TIMER) {
                 drain_timer(app.pwrkey_tfd);
                 if (app.power_down)
-                    do_reboot(RB_AUTOBOOT, "power key long press -> reboot");
+                    do_reboot(&app, RB_AUTOBOOT, "power key long press -> reboot");
             } else if (tag == TAG_UNPLUG_TIMER) {
                 drain_timer(app.unplug_tfd);
+                app.unplug_timer_mode = UNPLUG_TIMER_OFF;
                 (void)power_read_state(&app.st);
                 if (!app.st.online)
-                    do_reboot(RB_POWER_OFF, "charger unplugged -> power off");
+                    do_reboot(&app, RB_POWER_OFF, "charger unplugged -> power off");
+                else
+                    app.ever_online = 1;
             } else if (tag >= TAG_INPUT_BASE) {
                 int idx = (int)(tag - TAG_INPUT_BASE);
-                if (idx >= 0 && idx < app.input.count) {
-                    enum input_event_kind ev = input_read_fd(app.input.fds[idx]);
-                    if (ev == INPUT_POWER_DOWN) {
-                        app.power_down = 1;
-                        (void)power_wakelock_acquire();
-                        arm_timer(app.pwrkey_tfd, POWERKEY_LONG_MS, 0);
-                    } else if (ev == INPUT_POWER_UP) {
-                        int was_down = app.power_down;
-                        app.power_down = 0;
-                        arm_timer(app.pwrkey_tfd, 0, 0);
-                        if (was_down) {
-                            if (monotonic_ms() - app.wake_ms < 600)
-                                show_screen(&app);
-                            else if (app.screen_on)
-                                hide_screen(&app);
-                            else
-                                show_screen(&app);
-                        }
-                    }
-                }
+                if (idx >= 0 && idx < app.input.count)
+                    input_read_fd(app.input.fds[idx], on_input_event, &app);
             }
         }
     }
 
+    ret = 0;
+
+cleanup:
     (void)display_set_backlight(&app.disp, 0);
     (void)power_wakelock_release();
     if (app.epfd >= 0) close(app.epfd);
@@ -260,5 +378,7 @@ int main(void) {
     input_close(&app.input);
     logo_close(&app.logo);
     display_close(&app.disp);
-    return 0;
+    klog_printf("exit: rc=%d", ret);
+    klog_close();
+    return ret;
 }

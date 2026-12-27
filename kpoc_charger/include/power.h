@@ -12,7 +12,7 @@ struct power_state {
 
 int power_read_state(struct power_state *st);
 int power_open_uevent(void);
-void power_drain_uevent(int fd);
+int power_drain_uevent(int fd);
 int power_wakelock_acquire(void);
 int power_wakelock_release(void);
 int power_suspend_enabled(void);

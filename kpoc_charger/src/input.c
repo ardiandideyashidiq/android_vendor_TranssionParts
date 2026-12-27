@@ -1,5 +1,7 @@
 #include "input.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -15,9 +17,25 @@
 
 int input_open(struct input_ctx *in) {
     memset(in, 0, sizeof(*in));
-    for (int i = 0; i < 16 && in->count < INPUT_MAX_FDS; i++) {
-        char path[32];
-        snprintf(path, sizeof(path), "/dev/input/event%d", i);
+    for (int i = 0; i < INPUT_MAX_FDS; i++)
+        in->fds[i] = -1;
+
+    DIR *dir = opendir("/dev/input");
+    if (!dir) {
+        ALOGE("opendir /dev/input failed: %s", strerror(errno));
+        return -1;
+    }
+
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL && in->count < INPUT_MAX_FDS) {
+        if (strncmp(ent->d_name, "event", 5) != 0 ||
+            !isdigit((unsigned char)ent->d_name[5]))
+            continue;
+        char path[64];
+        int n = snprintf(path, sizeof(path), "/dev/input/%s", ent->d_name);
+        if (n < 0 || (size_t)n >= sizeof(path))
+            continue;
+
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0)
             continue;
@@ -32,6 +50,8 @@ int input_open(struct input_ctx *in) {
             close(fd);
         }
     }
+
+    closedir(dir);
     return in->count > 0 ? 0 : -1;
 }
 
@@ -47,16 +67,22 @@ void input_close(struct input_ctx *in) {
     in->count = 0;
 }
 
-enum input_event_kind input_read_fd(int fd) {
-    enum input_event_kind result = INPUT_NONE;
+void input_read_fd(int fd, input_event_cb cb, void *ctx) {
     struct input_event ev;
-    while (read(fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
-        if (ev.type == EV_KEY && ev.code == KEY_POWER) {
+    for (;;) {
+        ssize_t n = read(fd, &ev, sizeof(ev));
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (n != (ssize_t)sizeof(ev))
+            break;
+        if (ev.type == EV_KEY && ev.code == KEY_POWER && cb) {
             if (ev.value == 1)
-                result = INPUT_POWER_DOWN;
+                cb(INPUT_POWER_DOWN, ctx);
             else if (ev.value == 0)
-                result = INPUT_POWER_UP;
+                cb(INPUT_POWER_UP, ctx);
         }
     }
-    return result;
 }

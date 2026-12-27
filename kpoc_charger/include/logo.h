@@ -8,7 +8,7 @@
 #define MTK_LOGO_MAX_SLOTS 128u
 
 struct logo_slot {
-    uint32_t offset;
+    uint64_t offset;
     uint32_t zsize;
     uint8_t *raw;
     size_t raw_size;

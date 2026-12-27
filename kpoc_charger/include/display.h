@@ -10,8 +10,13 @@ struct display_ctx {
     int max_brightness;
     int is_drm;
     int is_blanked;
+    int crtc_active;
+
+    char bl_brightness_path[128];
+    char bl_max_path[128];
 
     int fd;
+    int vt_fd;
     uint32_t conn_id;
     uint32_t crtc_id;
     uint32_t mode_w;
@@ -22,6 +27,15 @@ struct display_ctx {
     uint8_t *map[2];
     int front;
     void *saved_mode;
+
+    uint32_t fb_buf_count;
+    uint32_t fb_red_off;
+    uint32_t fb_green_off;
+    uint32_t fb_blue_off;
+    uint32_t fb_red_len;
+    uint32_t fb_green_len;
+    uint32_t fb_blue_len;
+    void *fb_vinfo;
 };
 
 int display_open(struct display_ctx *d);

@@ -4,3 +4,6 @@
 # Rootless ATCI proxy daemon & socket for MtkBandLock
 /vendor/bin/mtk_atci_daemon         u:object_r:mtk_atci_daemon_exec:s0
 /dev/socket/mtk_bandlock            u:object_r:mtk_bandlock_socket:s0
+
+# Offline charger executable
+/vendor/bin/kpoc_charger            u:object_r:hal_health_default_exec:s0
