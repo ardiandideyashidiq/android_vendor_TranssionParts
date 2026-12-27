@@ -1,19 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_screen">#0F1115</color>
-    <color name="bg_card">#1A1D24</color>
-    <color name="bg_card_stroke">#2A2F3A</color>
-    <color name="bg_segment">#15181E</color>
-    <color name="bg_segment_active">#282D38</color>
-    <color name="bg_warning">#2B2113</color>
-    <color name="text_warning">#F2B866</color>
-    <color name="text_primary">#ECEFF4</color>
-    <color name="text_secondary">#9AA3B2</color>
-    <color name="accent">#6EA8FE</color>
-    <color name="accent_soft">#1D2D44</color>
-    <color name="accent_text">#0B1220</color>
-    <color name="chip_bg">#222630</color>
-    <color name="chip_stroke">#333947</color>
-    <color name="chip_text">#C8CFD9</color>
-    <color name="ripple_color">#336EA8FE</color>
+    <color name="bg_screen">#0D0E10</color>
+    <color name="bg_card">#17191D</color>
+    <color name="bg_card_stroke">#262930</color>
+    <color name="bg_segment">#17191D</color>
+    <color name="bg_segment_active">#2A2E37</color>
+    <color name="text_primary">#F3F4F6</color>
+    <color name="text_secondary">#8B919E</color>
+    <color name="accent">#E5E7EB</color>
+    <color name="accent_text">#0D0E10</color>
+    <color name="chip_bg">#202329</color>
+    <color name="chip_text">#8B919E</color>
+    <color name="chip_checked_bg">#363C48</color>
+    <color name="chip_checked_text">#F3F4F6</color>
+    <color name="ripple_color">#22FFFFFF</color>
 </resources>

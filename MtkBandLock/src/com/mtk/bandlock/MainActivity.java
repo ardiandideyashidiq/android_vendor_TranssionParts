@@ -5,11 +5,14 @@ import android.content.SharedPreferences;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.transition.AutoTransition;
+import android.transition.TransitionManager;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -22,19 +25,24 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final String PREF_NAME = "mtk_band_lock";
+    private static final int COLS = 3;
 
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
     private final List<BandChip> mChips = new ArrayList<>();
+    private final DecelerateInterpolator mEase = new DecelerateInterpolator();
 
     private TextView mTabSim1;
     private TextView mTabSim2;
+    private LinearLayout mCardsContainer;
     private LinearLayout mGsmContainer;
     private LinearLayout mUmtsContainer;
     private LinearLayout mLteContainer;
     private TextView mCountGsm;
     private TextView mCountUmts;
     private TextView mCountLte;
-    private TextView mStatusText;
+    private TextView mChevronGsm;
+    private TextView mChevronUmts;
+    private TextView mChevronLte;
 
     private int mSelectedSim = 0;
     private long[] mSupported;
@@ -56,13 +64,20 @@ public class MainActivity extends Activity {
 
         mTabSim1 = findViewById(R.id.tab_sim1);
         mTabSim2 = findViewById(R.id.tab_sim2);
+        mCardsContainer = findViewById(R.id.cards_container);
         mGsmContainer = findViewById(R.id.container_gsm);
         mUmtsContainer = findViewById(R.id.container_umts);
         mLteContainer = findViewById(R.id.container_lte);
         mCountGsm = findViewById(R.id.count_gsm);
         mCountUmts = findViewById(R.id.count_umts);
         mCountLte = findViewById(R.id.count_lte);
-        mStatusText = findViewById(R.id.status_text);
+        mChevronGsm = findViewById(R.id.chevron_gsm);
+        mChevronUmts = findViewById(R.id.chevron_umts);
+        mChevronLte = findViewById(R.id.chevron_lte);
+
+        bindAccordion(findViewById(R.id.header_gsm), mGsmContainer, mChevronGsm);
+        bindAccordion(findViewById(R.id.header_umts), mUmtsContainer, mChevronUmts);
+        bindAccordion(findViewById(R.id.header_lte), mLteContainer, mChevronLte);
 
         mTabSim1.setOnClickListener(v -> selectSim(0));
         mTabSim2.setOnClickListener(v -> selectSim(1));
@@ -71,12 +86,15 @@ public class MainActivity extends Activity {
         Button btnApply = findViewById(R.id.btn_apply);
         Button btnReset = findViewById(R.id.btn_reset);
 
-        btnRefresh.setOnClickListener(v -> queryBands());
+        btnRefresh.setOnClickListener(v -> {
+            pulseButton(btnRefresh);
+            queryBands(0);
+        });
         btnApply.setOnClickListener(v -> applySelectedBands());
         btnReset.setOnClickListener(v -> resetBands());
 
         updateSimTabs();
-        queryBands();
+        queryBands(0);
     }
 
     @Override
@@ -85,13 +103,25 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void bindAccordion(View header, final View content, final TextView chevron) {
+        header.setOnClickListener(v -> {
+            AutoTransition tr = new AutoTransition();
+            tr.setDuration(180);
+            TransitionManager.beginDelayedTransition(mCardsContainer, tr);
+            boolean show = content.getVisibility() != View.VISIBLE;
+            content.setVisibility(show ? View.VISIBLE : View.GONE);
+            chevron.animate().rotation(show ? 0f : -90f).setDuration(180).start();
+        });
+    }
+
     private void selectSim(int sim) {
         if (mSelectedSim == sim) {
             return;
         }
+        int dir = sim > mSelectedSim ? 1 : -1;
         mSelectedSim = sim;
         updateSimTabs();
-        queryBands();
+        queryBands(dir);
     }
 
     private void updateSimTabs() {
@@ -105,9 +135,33 @@ public class MainActivity extends Activity {
         mTabSim2.setTypeface(null, !isSim1 ? Typeface.BOLD : Typeface.NORMAL);
     }
 
-    private void queryBands() {
+    private void pulseButton(View v) {
+        v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).withEndAction(
+                () -> v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
+    }
+
+    private void animateCardsIn(int dir) {
+        float offset = dir == 0 ? dp(10) : dir * dp(18);
+        if (dir == 0) {
+            mCardsContainer.setTranslationY(offset);
+            mCardsContainer.setTranslationX(0f);
+        } else {
+            mCardsContainer.setTranslationX(offset);
+            mCardsContainer.setTranslationY(0f);
+        }
+        mCardsContainer.setAlpha(0.2f);
+        mCardsContainer.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .translationY(0f)
+                .setDuration(220)
+                .setInterpolator(mEase)
+                .start();
+    }
+
+    private void queryBands(final int animDir) {
         final int sim = mSelectedSim;
-        setStatus("Loading SIM " + (sim + 1) + "...");
+        mCardsContainer.animate().alpha(0.45f).setDuration(120).start();
         mExecutor.execute(() -> {
             try {
                 String sel = AtciClient.selectSimCommand(sim);
@@ -123,10 +177,13 @@ public class MainActivity extends Activity {
                     mSupported = sup;
                     mCurrent = cur;
                     renderAllGroups(sup, cur);
-                    setStatus("SIM " + (sim + 1) + " · " + sup.length + " masks");
+                    animateCardsIn(animDir);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> setStatus("Query failed: " + e.getMessage()));
+                runOnUiThread(() -> {
+                    mCardsContainer.animate().alpha(1f).setDuration(120).start();
+                    toast("Failed: " + e.getMessage());
+                });
             }
         });
     }
@@ -137,19 +194,29 @@ public class MainActivity extends Activity {
         mLteContainer.removeAllViews();
         mChips.clear();
 
-        addChipGrid(mGsmContainer, EpbseCodec.listSupportedGsm(sup[EpbseCodec.INDEX_GSM]), cur);
-        addChipGrid(mUmtsContainer, EpbseCodec.listSupportedUmts(sup[EpbseCodec.INDEX_UMTS]), cur);
-        addChipGrid(mLteContainer, EpbseCodec.listSupportedLte(sup), cur);
+        addChipGrid(mGsmContainer, EpbseCodec.listSupportedGsm(sup[EpbseCodec.INDEX_GSM]), cur, true);
+        addChipGrid(mUmtsContainer, EpbseCodec.listSupportedUmts(sup[EpbseCodec.INDEX_UMTS]), cur, false);
+        addChipGrid(mLteContainer, EpbseCodec.listSupportedLte(sup), cur, false);
         updateCounts();
     }
 
-    private void addChipGrid(LinearLayout parent, List<EpbseCodec.BandEntry> entries, long[] cur) {
-        int gap = dp(8);
-        int chipH = dp(44);
+    private String shortLabel(String label, boolean isGsm) {
+        if (isGsm) {
+            return label;
+        }
+        return label.replace("WCDMA Band ", "B").replace("LTE Band ", "B");
+    }
+
+    private void addChipGrid(
+            LinearLayout parent, List<EpbseCodec.BandEntry> entries, long[] cur, boolean isGsm) {
+        int cols = isGsm ? 2 : COLS;
+        int gap = dp(7);
+        int chipH = dp(40);
         LinearLayout row = null;
 
         for (int i = 0; i < entries.size(); i++) {
-            if (i % 2 == 0) {
+            int col = i % cols;
+            if (col == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -167,19 +234,16 @@ public class MainActivity extends Activity {
                     && (cur[entry.index] & (1L << entry.bit)) != 0L;
 
             TextView chip = new TextView(this);
-            chip.setText(entry.label);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            chip.setText(shortLabel(entry.label, isGsm));
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             chip.setGravity(Gravity.CENTER);
             chip.setClickable(true);
             chip.setFocusable(true);
             chip.setSingleLine(true);
 
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, chipH, 1f);
-            if (i % 2 == 0) {
-                clp.rightMargin = gap / 2;
-            } else {
-                clp.leftMargin = gap / 2;
-            }
+            if (col > 0) clp.leftMargin = gap / 2;
+            if (col < cols - 1) clp.rightMargin = gap / 2;
             chip.setLayoutParams(clp);
 
             final BandChip bc = new BandChip(entry, chip, initial);
@@ -188,25 +252,29 @@ public class MainActivity extends Activity {
                 bc.checked = !bc.checked;
                 styleChip(bc);
                 updateCounts();
+                pulseButton(chip);
             });
             mChips.add(bc);
             row.addView(chip);
         }
 
-        // Keep odd trailing item aligned to half width.
-        if (entries.size() % 2 == 1 && row != null) {
-            View spacer = new View(this);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, chipH, 1f);
-            slp.leftMargin = gap / 2;
-            spacer.setLayoutParams(slp);
-            row.addView(spacer);
+        int rem = entries.size() % cols;
+        if (rem != 0 && row != null) {
+            for (int j = rem; j < cols; j++) {
+                View spacer = new View(this);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, chipH, 1f);
+                slp.leftMargin = gap / 2;
+                if (j < cols - 1) slp.rightMargin = gap / 2;
+                spacer.setLayoutParams(slp);
+                row.addView(spacer);
+            }
         }
     }
 
     private void styleChip(BandChip bc) {
         if (bc.checked) {
             bc.view.setBackgroundResource(R.drawable.bg_chip_checked);
-            bc.view.setTextColor(getColor(R.color.accent));
+            bc.view.setTextColor(getColor(R.color.chip_checked_text));
             bc.view.setTypeface(null, Typeface.BOLD);
         } else {
             bc.view.setBackgroundResource(R.drawable.bg_chip);
@@ -229,9 +297,9 @@ public class MainActivity extends Activity {
                 if (bc.checked) lSel++;
             }
         }
-        mCountGsm.setText(gSel + " / " + gTot);
-        mCountUmts.setText(uSel + " / " + uTot);
-        mCountLte.setText(lSel + " / " + lTot);
+        mCountGsm.setText(gSel + "/" + gTot);
+        mCountUmts.setText(uSel + "/" + uTot);
+        mCountLte.setText(lSel + "/" + lTot);
     }
 
     private void applySelectedBands() {
@@ -246,15 +314,15 @@ public class MainActivity extends Activity {
             }
         }
         if (mCurrent[EpbseCodec.INDEX_GSM] != 0 && next[EpbseCodec.INDEX_GSM] == 0) {
-            toast("Cannot disable all GSM bands");
+            toast("Keep at least 1 GSM band");
             return;
         }
         if (mCurrent[EpbseCodec.INDEX_UMTS] != 0 && next[EpbseCodec.INDEX_UMTS] == 0) {
-            toast("Cannot disable all UMTS bands");
+            toast("Keep at least 1 UMTS band");
             return;
         }
         if (EpbseCodec.hasAnyLte(mCurrent) && !EpbseCodec.hasAnyLte(next)) {
-            toast("Cannot disable all LTE bands");
+            toast("Keep at least 1 LTE band");
             return;
         }
         sendSetCommand(mSelectedSim, next);
@@ -264,7 +332,7 @@ public class MainActivity extends Activity {
         final int sim = mSelectedSim;
         long[] def = loadDefault(sim);
         if (def == null) {
-            toast("No saved default yet");
+            toast("No saved default");
             return;
         }
         sendSetCommand(sim, def);
@@ -272,7 +340,7 @@ public class MainActivity extends Activity {
 
     private void sendSetCommand(int sim, long[] values) {
         final String cmd = EpbseCodec.buildSetCommand(values);
-        setStatus("Applying...");
+        mCardsContainer.animate().alpha(0.45f).setDuration(120).start();
         mExecutor.execute(() -> {
             try {
                 String out = AtciClient.sendCommands(AtciClient.selectSimCommand(sim), cmd);
@@ -281,10 +349,13 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     toast("Applied");
-                    queryBands();
+                    queryBands(0);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> setStatus("Apply failed: " + e.getMessage()));
+                runOnUiThread(() -> {
+                    mCardsContainer.animate().alpha(1f).setDuration(120).start();
+                    toast("Failed: " + e.getMessage());
+                });
             }
         });
     }
@@ -322,10 +393,6 @@ public class MainActivity extends Activity {
     private int dp(int value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
-    }
-
-    private void setStatus(String text) {
-        mStatusText.setText(text);
     }
 
     private void toast(String msg) {
