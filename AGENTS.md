@@ -10,7 +10,6 @@ Repo modular *self-contained* untuk komponen generik perangkat MediaTek / Transs
 vendor/TranssionParts/
 ├── Android.bp                  # soong_namespace {}
 ├── BoardConfigParts.mk         # BOARD_VENDOR_SEPOLICY_DIRS
-├── parts.mk                    # PRODUCT_SOONG_NAMESPACES & PRODUCT_PACKAGES
 ├── aidl/usb/                   # Source-built AIDL IUsb v3 (extcon backend, kernel 4.19)
 ├── dmf_disable/                # Service oneshot AT+EDMFAPP=21001,0,0 (fix deep sleep)
 ├── MtkBandLock/                # App FOSS Band Lock (zero new lib, rootless via LocalSocket)
@@ -29,13 +28,14 @@ vendor/TranssionParts/
   ```makefile
   -include vendor/TranssionParts/BoardConfigParts.mk
   ```
-- Di `device.mk` (pilih modul yang dibutuhkan via `PRODUCT_PACKAGES`, `parts.mk` hanya mendaftarkan namespace):
+- Di `device.mk` (daftarkan namespace dan pilih modul yang dibutuhkan via `PRODUCT_PACKAGES`):
   ```makefile
+  PRODUCT_SOONG_NAMESPACES += \
+      vendor/TranssionParts
+
   PRODUCT_PACKAGES += \
       mtk_atci_daemon \
       MtkBandLock
-
-  $(call inherit-product-if-exists, vendor/TranssionParts/parts.mk)
   ```
 
 ## 3. Aturan Keras
