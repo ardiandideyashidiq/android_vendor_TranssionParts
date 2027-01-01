@@ -1,0 +1,19 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+cc_binary {
+    name: "dram_governor",
+    vendor: true,
+    srcs: ["dram_governor.c"],
+    init_rc: ["dram_governor.rc"],
+    cflags: [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

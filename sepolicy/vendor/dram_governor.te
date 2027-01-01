@@ -1,0 +1,13 @@
+type dram_governor, domain;
+type dram_governor_exec, exec_type, vendor_file_type, file_type;
+
+init_daemon_domain(dram_governor)
+
+allow dram_governor proc_perfmgr:dir r_dir_perms;
+allow dram_governor proc_perfmgr:file rw_file_perms;
+allow dram_governor proc_stat:file r_file_perms;
+allow dram_governor proc_diskstats:file r_file_perms;
+allow dram_governor sysfs_ged:dir r_dir_perms;
+allow dram_governor sysfs_ged:file r_file_perms;
+allow dram_governor sysfs_leds:dir r_dir_perms;
+allow dram_governor sysfs_leds:file r_file_perms;
