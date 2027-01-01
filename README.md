@@ -10,6 +10,7 @@ Self-contained, zero-new-lib components for MediaTek / Transsion (Infinix, Tecno
 - **`MtkBandLock/`** — Rootless FOSS Band Lock app (pure Android SDK, hidden launcher icon, opened via `*#*#3646633#*#*` or `*#*#9646633#*#*`). Talks over `/dev/socket/mtk_bandlock` to the allowlisted `mtk_atci_daemon` (`libc` only).
 - **`PowerOffAlarmBridge/`** — Direct-boot-aware system bridge listening to `ACTION_NEXT_ALARM_CLOCK_CHANGED` (`LOCKED_BOOT_COMPLETED`, `TIME_SET`, `TIMEZONE_CHANGED`) and forwarding `SET_ALARM`/`CANCEL_ALARM` to `com.qualcomm.qti.poweroffalarm`, so Google Clock and other alarm apps work with `PowerOffAlarm` without framework patches.
 - **`shims/`** — `fingerprint.fpsensor`, `libfp_log_shim`, and `libtinyalsa_mtk_shim`.
+- **`TranssionCamera/`** — Stock Transsion camera APK (Git LFS) installed as a platform-signed `system_ext` app.
 - **`sepolicy/vendor/`** — Minimal vendor SELinux rules for the modules above.
 
 ## Integration
@@ -29,7 +30,7 @@ PRODUCT_PACKAGES += \
     MtkBandLock
 ```
 
-Available modules: `android.hardware.usb-service.mediatek-legacy`, `x670_dmf_disable`, `kpoc_charger`, `mtk_atci_daemon`, `MtkBandLock`, `PowerOffAlarmBridge`, `fingerprint.fpsensor`, `libfp_log_shim`, `libtinyalsa_mtk_shim`.
+Available modules: `android.hardware.usb-service.mediatek-legacy`, `x670_dmf_disable`, `kpoc_charger`, `mtk_atci_daemon`, `MtkBandLock`, `PowerOffAlarmBridge`, `TranssionCamera`, `fingerprint.fpsensor`, `libfp_log_shim`, `libtinyalsa_mtk_shim`.
 
 ## Notes
 

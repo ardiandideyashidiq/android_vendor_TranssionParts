@@ -24,6 +24,7 @@ vendor/TranssionParts/
 │   ├── AndroidManifest.xml     # android.uid.system, directBootAware, exported=false
 │   └── src/org/lineageos/poweroffalarm/bridge/NextAlarmReceiver.java
 ├── shims/                      # fingerprint.fpsensor, libfp_log_shim, libtinyalsa_mtk_shim
+├── TranssionCamera/            # Stock TranssionCamera APK (LFS)
 └── sepolicy/vendor/            # SELinux minimal untuk semua modul di atas
 ```
 
